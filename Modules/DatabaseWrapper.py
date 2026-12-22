@@ -21,6 +21,11 @@ class DatabaseWrapper(object):
             'create table if not exists targets(ID integer primary key,TARGET_URL text ,OWNER_ID integer);')
         self.cursor.execute(
             'create table if not exists tasks(ID integer primary key,TASK_NAME text not null ,OWNER_ID integer,POST_ID integer,TARGETS text not null ,DATE text not null);')
+        self.cursor.execute("pragma table_info(tasks);")
+        task_columns = {column[1] for column in self.cursor.fetchall()}
+        if 'RECURRING' not in task_columns:
+            self.cursor.execute('alter table tasks add column RECURRING integer not null default 0;')
+            self.db_conn.commit()
 
     def __del__(self):
         self.cursor.close()
@@ -161,7 +166,7 @@ class DatabaseWrapper(object):
         targets = self.cursor.fetchall()
         return targets
 
-    def add_task(self, task_name, owner_id, post_id, targets, date):
+    def add_task(self, task_name, owner_id, post_id, targets, date, recurring=0):
         task = self.get_task(task_name, owner_id)
         if task is not None:
             logging.warning("Duplicate , aborting..")
@@ -171,12 +176,13 @@ class DatabaseWrapper(object):
             target = self.get_target(target, owner_id)
             if target is not None:
                 targets_str += str(target[0]) + ','
-        self.cursor.execute('insert into tasks(TASK_NAME,OWNER_ID,POST_ID,TARGETS,DATE) values (?,?,?,?,?);',
-                            (task_name, owner_id, post_id, targets_str, date))
+        self.cursor.execute(
+            'insert into tasks(TASK_NAME,OWNER_ID,POST_ID,TARGETS,DATE,RECURRING) values (?,?,?,?,?,?);',
+            (task_name, owner_id, post_id, targets_str, date, 1 if recurring else 0))
         self.db_conn.commit()
         return 'SUCCESS'
 
-    def edit_task(self, task_name, owner_id, new_task_name, new_post_id, new_targets, new_date):
+    def edit_task(self, task_name, owner_id, new_task_name, new_post_id, new_targets, new_date, recurring=0):
         task = self.get_task(task_name, owner_id)
         if task is None:
             logging.warning("Can't find the requested task, aborting..")
@@ -186,8 +192,9 @@ class DatabaseWrapper(object):
             target = self.get_target(target, owner_id)
             if target is not None:
                 targets_str += str(target[0]) + ','
-        self.cursor.execute('update tasks set TASK_NAME=? , POST_ID=? , TARGETS=? , DATE=? where ID is ?;',
-                            (new_task_name, new_post_id, targets_str, new_date, task[0]))
+        self.cursor.execute(
+            'update tasks set TASK_NAME=? , POST_ID=? , TARGETS=? , DATE=? , RECURRING=? where ID is ?;',
+            (new_task_name, new_post_id, targets_str, new_date, 1 if recurring else 0, task[0]))
         self.db_conn.commit()
         return 'SUCCESS'
 
