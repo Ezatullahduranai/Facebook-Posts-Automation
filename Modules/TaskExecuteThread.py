@@ -1,4 +1,5 @@
 from datetime import datetime as dt
+from datetime import timedelta
 
 from PyQt5.QtCore import QThread, QMutex, pyqtSignal
 
@@ -6,7 +7,7 @@ from Modules.Bot import Bot
 
 
 class Task(object):
-    def __init__(self, task_id, task_name, user_name, password, targets, post, date):
+    def __init__(self, task_id, task_name, user_name, password, targets, post, date, recurring=False):
         self.task_id = task_id
         self.task_name = task_name
         self.user_name = user_name
@@ -14,6 +15,7 @@ class Task(object):
         self.targets = targets
         self.post = post
         self.date = date
+        self.recurring = recurring
         self.status = 'Init'
 
     def get_task_id(self):
@@ -37,6 +39,9 @@ class Task(object):
     def get_status(self):
         return self.status
 
+    def is_recurring(self):
+        return self.recurring
+
     def get_task_name(self):
         return self.task_name
 
@@ -46,7 +51,6 @@ class Task(object):
 
 def calculate_waiting_time(task):
     return (dt.strptime(task.get_date(), '%d/%m/%y %H:%M:%S') - dt.now()).total_seconds()
-
 
 class TaskExecuteThread(QThread):
     stopped_signal = pyqtSignal()
@@ -76,6 +80,23 @@ class TaskExecuteThread(QThread):
                 if task in self.tasks:
                     self.lock.lock()
                     self.tasks.remove(task)
+                    self.lock.unlock()
+                if task.is_recurring():
+                    next_date = (dt.strptime(task.get_date(), '%d/%m/%y %H:%M:%S') +
+                                 timedelta(minutes=288)).strftime('%d/%m/%y %H:%M:%S')
+                    next_task = Task(
+                        task.get_task_id(),
+                        task.get_task_name(),
+                        task.get_user_name(),
+                        task.get_password(),
+                        task.get_targets(),
+                        task.get_post(),
+                        next_date,
+                        recurring=True
+                    )
+                    self.lock.lock()
+                    self.tasks.append(next_task)
+                    self.tasks.sort(key=lambda t: dt.strptime(t.get_date(), '%d/%m/%y %H:%M:%S'))
                     self.lock.unlock()
                 post = task.get_post()
                 if self.bot is None:

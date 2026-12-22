@@ -475,8 +475,8 @@ class Ui_MainWindow(object):
     def add_task(self):
         def accepted():
             if self.task_dialog_data(dialog, user_id) is not None:
-                task_name, post_id, targets, date = self.task_dialog_data(dialog, user_id)
-                if self.db_wrap.add_task(task_name, user_id, post_id, targets, date) == 'SUCCESS':
+                task_name, post_id, targets, date, recurring = self.task_dialog_data(dialog, user_id)
+                if self.db_wrap.add_task(task_name, user_id, post_id, targets, date, recurring) == 'SUCCESS':
                     self.output_textedit.insertPlainText(f"[{now_str()}] Task was added successfully.\n")
                 else:
                     self.output_textedit.insertPlainText(f"[{now_str()}] Failed to add new task.\n")
@@ -505,6 +505,12 @@ class Ui_MainWindow(object):
         targets = {target.text() for target in dialog.ui.targets_listWidget.selectedItems()}
         post = dialog.ui.posts_listWidget.currentItem()
         date = dialog.ui.dateTimeEdit.dateTime().toString("dd/MM/yy hh:mm:ss")
+        recurring = dialog.ui.repeating_checkBox.isChecked()
+        if recurring:
+            qdate = dialog.ui.dateTimeEdit.dateTime()
+            qdate = qdate.addSecs(-((qdate.time().hour() * 3600) + (qdate.time().minute() * 60) + qdate.time().second()))
+            qdate = qdate.addSecs(9 * 3600)
+            date = qdate.toString("dd/MM/yy hh:mm:ss")
         task_name = dialog.ui.task_name_line_edit.text()
         if len(targets) == 0 or post is None or task_name == '':
             self.output_textedit.insertPlainText(f"[{now_str()}] Task editing was canceled.\n")
@@ -513,13 +519,13 @@ class Ui_MainWindow(object):
         if media == 'None':
             media = None
         post_id = self.db_wrap.get_post(msg, media, user_id)[0]
-        return task_name, post_id, targets, date
+        return task_name, post_id, targets, date, recurring
 
     def edit_task(self):
         def accepted():
             if self.task_dialog_data(dialog, user_id) is not None:
-                task_name, post_id, targets, date = self.task_dialog_data(dialog, user_id)
-                if self.db_wrap.edit_task(task.text(), user_id, task_name, post_id, targets, date) == 'SUCCESS':
+                task_name, post_id, targets, date, recurring = self.task_dialog_data(dialog, user_id)
+                if self.db_wrap.edit_task(task.text(), user_id, task_name, post_id, targets, date, recurring) == 'SUCCESS':
                     self.output_textedit.insertPlainText(f"[{now_str()}] Task was edited successfully.\n")
                     self.get_user_data()
             else:
@@ -544,6 +550,12 @@ class Ui_MainWindow(object):
         dialog.ui.targets_listWidget.addItems(
             {'{}'.format(target[1]) for target in self.db_wrap.get_targets_by_user_id(user_id)})
         dialog.ui.task_name_line_edit.setText(task.text())
+        task_record = self.db_wrap.get_task(task.text(), user_id)
+        if task_record is not None and len(task_record) > 6:
+            dialog.ui.repeating_checkBox.setChecked(task_record[6] == 1)
+            existing_date = QtCore.QDateTime.fromString(task_record[5], "dd/MM/yy hh:mm:ss")
+            if existing_date.isValid():
+                dialog.ui.dateTimeEdit.setDateTime(existing_date)
         dialog.exec_()
 
     def delete_task(self):
@@ -570,7 +582,8 @@ class Ui_MainWindow(object):
             if target is not None:
                 targets.append(target)
         post = self.db_wrap.get_post_by_id(task[3])
-        task_obj = Task(task[0], task[1], user[1], user[2], targets, post, task[5])
+        recurring = len(task) > 6 and task[6] == 1
+        task_obj = Task(task[0], task[1], user[1], user[2], targets, post, task[5], recurring)
         return task_obj
 
     def run_task(self):
